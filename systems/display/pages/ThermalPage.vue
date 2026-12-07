@@ -2,6 +2,7 @@
   <section class="page thermal">
     <div class="dashboard-header">
       <h1 class="dashboard-title">热成像温度监测</h1>
+      <span class="refresh-hint" :class="{ stale }">{{ lastUpdatedText }}</span>
     </div>
 
     <div class="thermal-module">
@@ -41,6 +42,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue';
 import { apiGet, escapeHtml } from '../../shared/api';
+import { useAutoRefresh } from '../../shared/useAutoRefresh';
 
 const props = defineProps({
   active: { type: Boolean, default: false },
@@ -143,24 +145,28 @@ const thermalImageSvg = computed(() => {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block;"><rect width="${w}" height="${h}" fill="#0d1b2e"/>${cells}<g fill="none" stroke="#0d1b2e" stroke-width="1.5" opacity="0.55">${lines.join('')}</g></svg>`;
 });
 
-async function loadThermalData() {
-  try {
-    const data = await apiGet('/api/thermal/latest');
-    thermalRecord.value = data.record;
-    thermalPoints.value = data.points || [];
-  } catch (e) {
-    console.error('加载热成像数据失败', e);
-  }
+async function loadThermalData({ signal } = {}) {
+  const data = await apiGet('/api/thermal/latest', { signal });
+  thermalRecord.value = data.record;
+  thermalPoints.value = data.points || [];
 }
+
+// 热成像数据 15 秒刷新一次；离开页面停止，避免后台空转
+const { start, stop, lastUpdatedText, stale } = useAutoRefresh(loadThermalData, {
+  interval: 15000,
+  pauseOnHidden: false, // 车间大屏常驻刷新
+  onError: (e) => console.error('加载热成像数据失败', e),
+});
 
 watch(
   () => props.active,
   (val) => {
-    if (val) loadThermalData();
+    if (val) start();
+    else stop();
   }
 );
 
 onMounted(() => {
-  if (props.active) loadThermalData();
+  if (props.active) start();
 });
 </script>

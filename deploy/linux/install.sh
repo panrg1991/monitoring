@@ -156,7 +156,7 @@ cat <<EOF
   车间看板      http://<服务器IP>:$PORT/
   管理后台      http://<服务器IP>:$PORT/admin
   服务日志      journalctl -u $SERVICE_NAME -f
-  应用日志      $APP_DIR/server.log
+  应用日志      $APP_DIR/logs/年/月/日/（如 $APP_DIR/logs/$(date +%Y/%m/%d)/server.log）
   任务日志      $APP_DIR/stats_job.log
   首次建历史     cd $APP_DIR && $NODE_BIN stats_job.js --all
   验证单次任务   cd $APP_DIR && $NODE_BIN stats_job.js --date \$(date +%F)

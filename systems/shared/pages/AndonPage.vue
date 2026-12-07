@@ -2,6 +2,7 @@
   <section class="page andon">
     <div class="dashboard-header">
       <h1 class="dashboard-title">安灯呼叫中心</h1>
+      <span class="refresh-hint" :class="{ stale }">{{ lastUpdatedText }}</span>
     </div>
 
     <div class="andon-container">
@@ -126,6 +127,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue';
 import { apiGet, apiPost, escapeHtml } from '../api';
+import { useAutoRefresh } from '../useAutoRefresh';
 import { can } from '../auth';
 import AppDialog from '../AppDialog.vue';
 
@@ -192,20 +194,23 @@ function logActionText(action) {
   return map[action] || action || '发起';
 }
 
-async function loadAndonData() {
-  try {
-    const [types, calls, logs] = await Promise.all([
-      apiGet('/api/andon/types'),
-      apiGet('/api/andon/calls'),
-      apiGet('/api/andon/logs'),
-    ]);
-    andonTypes.value = types || [];
-    andonCalls.value = calls || [];
-    andonLogs.value = logs || [];
-  } catch (e) {
-    console.error('加载安灯数据失败', e);
-  }
+async function loadAndonData({ signal } = {}) {
+  const [types, calls, logs] = await Promise.all([
+    apiGet('/api/andon/types', { signal }),
+    apiGet('/api/andon/calls', { signal }),
+    apiGet('/api/andon/logs', { signal }),
+  ]);
+  andonTypes.value = types || [];
+  andonCalls.value = calls || [];
+  andonLogs.value = logs || [];
 }
+
+// 安灯呼叫 20 秒刷新一次，保证大屏上的待响应呼叫不会一直停在旧状态
+const { start, stop, lastUpdatedText, stale } = useAutoRefresh(loadAndonData, {
+  interval: 20000,
+  pauseOnHidden: props.viewMode !== 'display', // 显示端大屏保持刷新
+  onError: (e) => console.error('加载安灯数据失败', e),
+});
 
 // 快捷呼叫：弹窗输入呼叫人
 async function openCallerDialog(type) {
@@ -223,7 +228,7 @@ async function openCallerDialog(type) {
       caller: caller || '系统自动',
     });
     await openDialog({ title: '提示', message: '呼叫已发出', mode: 'alert' });
-    loadAndonData();
+    loadAndonData().catch(() => {});
   } catch (e) {
     await openDialog({ title: '错误', message: '呼叫失败：' + e.message, mode: 'alert' });
   }
@@ -249,7 +254,7 @@ async function submitCustomCall() {
     });
     await openDialog({ title: '提示', message: '呼叫已发出', mode: 'alert' });
     customCall.value = { type: '', detail: '' };
-    loadAndonData();
+    loadAndonData().catch(() => {});
   } catch (e) {
     await openDialog({ title: '错误', message: '呼叫失败：' + e.message, mode: 'alert' });
   }
@@ -266,7 +271,7 @@ async function openRespondDialog(call) {
   try {
     await apiPost('/api/andon/respond', { id: call.id, handler: handler || '未指定' });
     await openDialog({ title: '提示', message: '已响应', mode: 'alert' });
-    loadAndonData();
+    loadAndonData().catch(() => {});
   } catch (e) {
     await openDialog({ title: '错误', message: '响应失败：' + e.message, mode: 'alert' });
   }
@@ -283,7 +288,7 @@ async function openCompleteDialog(call) {
   try {
     await apiPost('/api/andon/complete', { id: call.id, handle_remark: remark || '已处理', operator: call.handler || '' });
     await openDialog({ title: '提示', message: '已完成', mode: 'alert' });
-    loadAndonData();
+    loadAndonData().catch(() => {});
   } catch (e) {
     await openDialog({ title: '错误', message: '完成失败：' + e.message, mode: 'alert' });
   }
@@ -292,11 +297,12 @@ async function openCompleteDialog(call) {
 watch(
   () => props.active,
   (val) => {
-    if (val) loadAndonData();
+    if (val) start();
+    else stop();
   }
 );
 
 onMounted(() => {
-  if (props.active) loadAndonData();
+  if (props.active) start();
 });
 </script>

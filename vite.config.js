@@ -2,9 +2,10 @@ import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { resolve } from 'node:path';
 
-// 两套前端系统共用一个构建：
+// 三套前端共用一个构建：
 //   index.html  → 前端显示系统（车间看板，systems/display）
 //   admin.html  → 后端管理系统（管理后台，systems/admin）
+//   board.html  → 车间大屏看板（免登录，独立端口，systems/board）
 export default defineConfig({
   plugins: [
     vue(),
@@ -22,7 +23,12 @@ export default defineConfig({
   server: {
     port: 5173,
     // 开发模式下将 /api 请求代理到后端服务
+    // 看板接口走独立只读端口，需放在 /api 规则之前
     proxy: {
+      '/api/board': {
+        target: 'http://localhost:3457',
+        changeOrigin: true,
+      },
       '/api': {
         target: 'http://localhost:3456',
         changeOrigin: true,
@@ -36,6 +42,7 @@ export default defineConfig({
       input: {
         display: resolve(__dirname, 'index.html'),
         admin: resolve(__dirname, 'admin.html'),
+        board: resolve(__dirname, 'board.html'),
       },
     },
   },

@@ -1,5 +1,7 @@
 // API 请求工具
 // 会话失效（401）回调：由 auth.js 注册，用于清理前端登录态
+import { getClientApp, track } from './telemetry';
+
 let unauthorizedHandler = null;
 
 export function setUnauthorizedHandler(fn) {
@@ -9,6 +11,14 @@ export function setUnauthorizedHandler(fn) {
 function withCredentials(options = {}) {
   // 同源请求默认携带 Cookie；显式声明避免被后续改动误伤
   return { credentials: 'same-origin', ...options };
+}
+
+// 请求来源标识：服务端据此把操作日志分流到车间或后台文件
+function clientHeaders() {
+  const page = typeof location === 'undefined'
+    ? ''
+    : `${location.pathname}${location.hash || ''}`.slice(0, 160);
+  return { 'X-Client-App': getClientApp(), 'X-Client-Page': page };
 }
 
 async function parseResponse(res) {
@@ -21,6 +31,10 @@ async function parseResponse(res) {
   if (res.status === 401 && unauthorizedHandler) unauthorizedHandler();
   if (!res.ok) {
     const msg = (data && data.error) || `HTTP ${res.status}`;
+    // 仅 5xx 视为异常；4xx 属业务拒绝，服务端已按 [WARN] 写入操作日志
+    if (res.status >= 500) {
+      track('error', 'api_error', `${res.status} ${String(res.url || '').slice(0, 120)}`, msg);
+    }
     const err = new Error(msg);
     err.status = res.status;
     throw err;
@@ -28,8 +42,10 @@ async function parseResponse(res) {
   return data;
 }
 
-export async function apiGet(url) {
-  const res = await fetch(url, withCredentials());
+// options 支持 signal（轮询超时中断）等 fetch 选项；请求头默认带上来源标识
+export async function apiGet(url, options = {}) {
+  const { headers, ...rest } = options;
+  const res = await fetch(url, withCredentials({ ...rest, headers: { ...clientHeaders(), ...(headers || {}) } }));
   return parseResponse(res);
 }
 
@@ -39,7 +55,7 @@ export async function apiGet(url) {
 export async function apiPost(url, body) {
   const res = await fetch(url, withCredentials({
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...clientHeaders() },
     body: JSON.stringify(body || {}),
   }));
   return parseResponse(res);

@@ -9,6 +9,8 @@ const state = reactive({
   ready: false,
   loading: false,
   user: null,
+  // 会话是否因过期被服务端 401 清掉（用于界面上提示“重新登录”，而非静默退出）
+  sessionExpired: false,
   meta: { display_pages: [], admin_pages: [], actions: [] },
 });
 
@@ -29,6 +31,7 @@ const actionKeys = computed(() => (state.user ? ownList(state.user.actions) : []
 function applyAuthPayload(data) {
   if (data && data.meta) state.meta = data.meta;
   state.user = (data && data.user) || null;
+  if (state.user) state.sessionExpired = false;
 }
 
 export async function loadAuth() {
@@ -61,6 +64,7 @@ export async function logout() {
     // 会话已失效时忽略错误，本地状态照常清理
   }
   state.user = null;
+  state.sessionExpired = false;
 }
 
 // 看板页面是否可见：未登录时只有首页
@@ -93,7 +97,8 @@ export function isSuper() {
   return !!(state.user && state.user.is_super);
 }
 
-// 会话失效（401）时清理本地登录态
+// 会话失效（401）时清理本地登录态，并标记为「过期」供界面提示重新登录
 setUnauthorizedHandler(() => {
+  if (state.user) state.sessionExpired = true;
   state.user = null;
 });

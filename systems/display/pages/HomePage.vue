@@ -20,10 +20,10 @@
         </div>
       </div>
       <div class="stat-item">
-        <div class="stat-icon warning">&#9888;</div>
+        <div class="stat-icon idle">&#9208;</div>
         <div class="stat-info">
-          <div class="stat-num">{{ stats.warning }}</div>
-          <div class="stat-label">警告</div>
+          <div class="stat-num">{{ stats.idle }}</div>
+          <div class="stat-label">待机</div>
         </div>
       </div>
       <div class="stat-item">
@@ -40,13 +40,13 @@
         v-for="device in devices"
         :key="device.id || device.device_name"
         class="device-card clickable"
-        :class="device.status"
+        :class="statusKey(device.status)"
         @click="showDeviceAlarm(device)"
       >
         <div class="device-name">{{ device.device_name }}</div>
         <div class="device-code">{{ device.device_code }}</div>
-        <div class="status-badge" :class="device.status">
-          <span class="status-icon" :class="device.status"></span>
+        <div class="status-badge" :class="statusKey(device.status)">
+          <span class="status-icon" :class="statusKey(device.status)"></span>
           {{ statusText(device.status) }}
         </div>
         <div class="device-detail">{{ device.alarm_info || device.detail_info || '设备运行正常' }}</div>
@@ -73,28 +73,37 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, watch, onMounted } from 'vue';
 import { apiGet } from '../../shared/api';
+import { useAutoRefresh } from '../../shared/useAutoRefresh';
 
 const props = defineProps({
   active: { type: Boolean, default: false },
 });
 
-const stats = ref({ total: 0, running: 0, warning: 0, error: 0 });
+const stats = ref({ total: 0, running: 0, idle: 0, error: 0 });
 const devices = ref([]);
 const alarmPanel = ref(null);
 const alarmLogs = ref([]);
 
-function statusText(status) {
-  return status === 'running' ? '运行中' : status === 'warning' ? '警告' : '故障';
+// 状态口径：运行 / 待机 / 报警 / 离线；历史 warning 归并到 idle
+function statusKey(status) {
+  const key = String(status || '').toLowerCase();
+  return key === 'warning' ? 'idle' : key;
 }
 
-async function loadDeviceOverview() {
+function statusText(status) {
+  const map = { running: '运行中', idle: '待机中', error: '故障停机', offline: '离线' };
+  return map[statusKey(status)] || '故障停机';
+}
+
+async function loadDeviceOverview({ signal } = {}) {
   try {
-    const data = await apiGet('/api/devices/overview');
+    const data = await apiGet('/api/devices/overview', { signal });
     stats.value = data.stats;
     devices.value = data.devices;
   } catch (e) {
+    if (e && e.name === 'AbortError') return; // 轮询超时中断，静默重试
     console.error('加载设备数据失败', e);
   }
 }
@@ -115,42 +124,25 @@ function closeAlarmPanel() {
   alarmLogs.value = [];
 }
 
-// 看板首页自动刷新，仅在当前页可见时运行，避免后台空转
-const REFRESH_MS = 30000;
-let refreshTimer = null;
-
-function startAutoRefresh() {
-  stopAutoRefresh();
-  refreshTimer = setInterval(() => { loadDeviceOverview(); }, REFRESH_MS);
-}
-
-function stopAutoRefresh() {
-  if (refreshTimer) {
-    clearInterval(refreshTimer);
-    refreshTimer = null;
-  }
-}
+// 看板首页自动刷新：复用带并发保护 / 失败退避 / 后台暂停 / 卸载清理的轮询器，
+// 避免旧的 setInterval 在请求慢于间隔时堆积多个并发请求
+const { start: startAutoRefresh, stop: stopAutoRefresh } = useAutoRefresh(loadDeviceOverview, {
+  interval: 30000,
+  timeout: 15000,
+  pauseOnHidden: false, // 车间大屏常驻，即使窗口失焦/副屏隐藏也要持续刷新
+});
 
 watch(
   () => props.active,
   (val) => {
-    if (val) {
-      loadDeviceOverview();
-      startAutoRefresh();
-    } else {
-      stopAutoRefresh();
-    }
+    if (val) startAutoRefresh();
+    else stopAutoRefresh();
   }
 );
 
 onMounted(() => {
-  if (props.active) {
-    loadDeviceOverview();
-    startAutoRefresh();
-  }
+  if (props.active) startAutoRefresh();
 });
-
-onBeforeUnmount(stopAutoRefresh);
 </script>
 
 <style scoped>

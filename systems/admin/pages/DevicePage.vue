@@ -23,10 +23,10 @@
         </div>
       </div>
       <div class="stat-item">
-        <div class="stat-icon warning">&#9888;</div>
+        <div class="stat-icon idle">&#9208;</div>
         <div class="stat-info">
-          <div class="stat-num">{{ stats.warning }}</div>
-          <div class="stat-label">警告</div>
+          <div class="stat-num">{{ stats.idle }}</div>
+          <div class="stat-label">待机</div>
         </div>
       </div>
       <div class="stat-item">
@@ -157,7 +157,7 @@ const props = defineProps({
 const devices = ref([]);
 const types = ref([]);
 const total = ref(0);
-const stats = ref({ total: 0, running: 0, warning: 0, error: 0, active: 0, inactive: 0 });
+const stats = ref({ total: 0, running: 0, idle: 0, error: 0, active: 0, inactive: 0 });
 const filter = ref({ keyword: '', type: '', active: '' });
 const dialogVisible = ref(false);
 const editingDevice = ref(null);
@@ -171,9 +171,11 @@ function statusHtml(d) {
     return '<span class="status-badge offline" title="设备未启用" style="padding:2px 10px;margin:0;width:auto;"><span class="status-icon offline"></span>关机</span>';
   }
   const status = d.status || 'running';
+  // 状态口径：运行 / 待机 / 故障 / 关机；历史 warning 归并到待机
   const map = {
     running: ['running', '运行中'],
-    warning: ['warning', '警告'],
+    idle: ['idle', '待机'],
+    warning: ['idle', '待机'],
     error: ['error', '故障'],
     offline: ['offline', '关机'],
   };

@@ -27,7 +27,7 @@ deploy/
 
 - Node.js **18+**（`stats_job.js` 使用内置 `fetch`）
 - 服务器时区为 **Asia/Shanghai / China Standard Time (UTC+8)**：统计按服务器本地时间计算「昨天/今天」，班次归属也按 `collect_time` 划分，时区错误会导致统计错位一天
-- 运行服务的账号对项目目录（`mesmonitor.db`、`server.log`、`stats_job.log`）有读写权限
+- 运行服务的账号对项目目录（`mesmonitor.db`、`logs/`（按年/月/日分目录的运行日志）、`stats_job.log`）有读写权限
 - `npm install` 能成功编译/下载 `better-sqlite3`（Linux 需要 gcc/make/python3，或命中预编译包）
 
 ---

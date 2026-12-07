@@ -31,6 +31,7 @@
 
     <main class="main-content">
       <HomePage v-show="currentPage === 'home'" :active="currentPage === 'home'" />
+      <StatusPage v-show="currentPage === 'status' && canDisplayPage('status')" :active="currentPage === 'status'" />
       <ThermalPage v-show="currentPage === 'thermal' && canDisplayPage('thermal')" :active="currentPage === 'thermal'" />
       <PipelinePage v-show="currentPage === 'pipeline' && canDisplayPage('pipeline')" :active="currentPage === 'pipeline'" view-mode="display" />
       <RecipePage v-show="currentPage === 'recipe' && canDisplayPage('recipe')" :active="currentPage === 'recipe'" view-mode="display" />
@@ -45,7 +46,7 @@
       :visible="loginVisible"
       mode="modal"
       title="MES 车间看板登录"
-      subtitle="登录后可查看已授权的看板模块"
+      :subtitle="authState.sessionExpired ? '登录已过期，请重新登录' : '登录后可查看已授权的看板模块'"
       @close="loginVisible = false"
       @logged-in="onLoggedIn"
     />
@@ -60,6 +61,7 @@ import { authState, canAdminPage, canDisplayPage, loadAuth, logout } from '../sh
 import LoginDialog from '../shared/LoginDialog.vue';
 import ChangePasswordDialog from '../shared/ChangePasswordDialog.vue';
 import HomePage from './pages/HomePage.vue';
+import StatusPage from './pages/StatusPage.vue';
 import ThermalPage from './pages/ThermalPage.vue';
 import ProcessPage from './pages/ProcessPage.vue';
 import ProcessChartPage from '../shared/pages/ProcessChartPage.vue';
@@ -72,6 +74,7 @@ import PlanPage from '../shared/pages/PlanPage.vue';
 // 前端显示系统：车间看板，只读展示为主（未登录仅展示首页与登录按钮）
 const navItems = [
   { key: 'home', label: '首页' },
+  { key: 'status', label: '设备状态' },
   { key: 'thermal', label: '热成像' },
   { key: 'pipeline', label: '管路控制' },
   { key: 'recipe', label: '模具配方' },
@@ -127,6 +130,18 @@ async function handleLogout() {
 }
 
 watch(() => authState.ready, ensurePagePermitted);
+
+// 会话过期或退出后，受限页面会被 v-show 隐藏：必须回落到公开首页，否则大屏白屏
+watch(() => authState.user, (user) => {
+  if (!user) {
+    if (!canDisplayPage(currentPage.value)) switchPage('home');
+    // 会话过期（非主动退出）：弹出重新登录，避免大屏静默停在首页无从感知
+    if (authState.sessionExpired) loginVisible = true;
+    return;
+  }
+  loginVisible = false;
+  ensurePagePermitted();
+});
 
 onMounted(async () => {
   await loadAuth();

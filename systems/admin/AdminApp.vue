@@ -7,7 +7,7 @@
         :visible="true"
         mode="page"
         title="MES 管理后台登录"
-        subtitle="请使用分配的后台账号登录"
+        :subtitle="authState.sessionExpired ? '会话已过期，请重新登录' : '请使用分配的后台账号登录'"
         @logged-in="onLoggedIn"
       />
     </template>

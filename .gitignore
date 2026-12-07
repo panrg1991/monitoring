@@ -9,4 +9,7 @@ dist/
 *.db.bak.*
 server.log
 stats_job.log
-tests/tmp/
+# 初始管理员随机密码（敏感，勿提交）
+initial-admin-password.txt
+# 业务日志（车间 / 后台 × 操作 / 异常）
+logs/

@@ -2,6 +2,7 @@
   <section class="page pipeline">
     <div class="dashboard-header">
       <h1 class="dashboard-title">管路参数控制</h1>
+      <span class="refresh-hint" :class="{ stale }">{{ lastUpdatedText }}</span>
     </div>
 
     <div class="pipeline-module">
@@ -67,6 +68,7 @@
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue';
 import { apiGet, apiPost } from '../api';
+import { useAutoRefresh } from '../useAutoRefresh';
 import { can } from '../auth';
 import AppDialog from '../AppDialog.vue';
 
@@ -91,14 +93,17 @@ function showAlert(message, title = '提示') {
 const pipelineData = ref([]);
 const pipelineForm = ref({ pressure: '', temperature: '', flow: '', valve: '' });
 
-async function loadPipelineData() {
-  try {
-    const data = await apiGet('/api/pipeline');
-    pipelineData.value = data || [];
-  } catch (e) {
-    console.error('加载管路数据失败', e);
-  }
+async function loadPipelineData({ signal } = {}) {
+  const data = await apiGet('/api/pipeline', { signal });
+  pipelineData.value = data || [];
 }
+
+// 管路参数 30 秒刷新一次，切换页面后停止
+const { start, stop, lastUpdatedText, stale } = useAutoRefresh(loadPipelineData, {
+  interval: 30000,
+  pauseOnHidden: props.viewMode !== 'display', // 显示端大屏保持刷新
+  onError: (e) => console.error('加载管路数据失败', e),
+});
 
 async function updatePipelineData() {
   const { pressure, temperature, flow, valve } = pipelineForm.value;
@@ -115,7 +120,7 @@ async function updatePipelineData() {
     });
     showAlert('参数下发成功');
     pipelineForm.value = { pressure: '', temperature: '', flow: '', valve: '' };
-    loadPipelineData();
+    loadPipelineData().catch(() => {});
   } catch (e) {
     showAlert('参数下发失败：' + e.message, '错误');
   }
@@ -124,11 +129,12 @@ async function updatePipelineData() {
 watch(
   () => props.active,
   (val) => {
-    if (val) loadPipelineData();
+    if (val) start();
+    else stop();
   }
 );
 
 onMounted(() => {
-  if (props.active) loadPipelineData();
+  if (props.active) start();
 });
 </script>

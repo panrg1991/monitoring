@@ -358,7 +358,8 @@ async function doRebuild() {
       ? { all: true }
       : { startDate: filter.value.startDate, endDate: filter.value.endDate });
     const skipText = res.skippedRecords ? `，跳过未启用设备记录 ${res.skippedRecords} 条` : '';
-    flash(`统计完成：${res.mode === 'shift' ? '按班次' : '按天'}，设备 ${res.deviceCount} 台，写入 ${res.rowCount} 行，来源记录 ${res.sourceRecords} 条${skipText}`);
+    const noStdText = res.noStandardRecords ? `，未匹配标准 ${res.noStandardRecords} 条（只计生产数）` : '';
+    flash(`统计完成：${res.mode === 'shift' ? '按班次' : '按天'}，设备 ${res.deviceCount} 台，写入 ${res.rowCount} 行，来源记录 ${res.sourceRecords} 条${skipText}${noStdText}`);
     page.value = 1;
     await loadStats();
   } catch (e) {

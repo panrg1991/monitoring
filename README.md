@@ -8,6 +8,7 @@
 - 设备清单与实时状态（运行 / 预警 / 故障）由设备管理表驱动，首页自动展示
 - 设备运行状态可视化统计与卡片展示，卡片显示设备名称与设备编号
 - 点击设备卡片查看报警详情弹窗，查询该设备的历史报警记录
+- **设备状态日汇总**：按天展示每台设备的运行 / 预警 / 报警 / 待机 / 关机时长进度条与稼动率；默认只聚焦一台设备（上次选择的设备，未选择过则取第一台启用设备），避免所有设备混在一起，需要时再在「设备」下拉切换或选「全部设备」
 
 ### 2. 设备管理（增删查改）
 - 设备档案维护：设备名称、设备编号、类型、位置、型号、厂家、安装日期、备注
@@ -71,6 +72,7 @@
 ### 10. 产品生产统计
 - 按「日期 + 班次 + 设备」统计生产数、合格数、预警数、不合格数，统计结果落库（`production_stats`）
 - **数据源唯一**：统计只读取工艺数据表 `process_data`（一条工艺记录 = 1 件产出），不使用任何模拟数据
+- **判定口径与「数据分析」一致**：按记录采集时间匹配当时生效的分析标准逐条判定，不采用采集端写入的 `data_status`；未匹配到生效标准的记录只计入生产数，不计入合格 / 预警 / 不合格（重算接口返回 `noStandardRecords` 条数）
 - **仅统计启用设备**：设备管理中 `is_active = 1` 的设备才参与统计，设备停用后其工艺记录不再生成统计行（重复统计也不会回填）
 - **班次可选**：未配置班次时按天统计；配置班次后按班次统计，跨天班次（如 20:00-08:00）自动归属开始日
 - 统计行完全由 `process_data` 聚合产生，没有来源记录的日期 / 班次 / 设备不会生成空行
@@ -89,6 +91,7 @@
 - **完成度按执行段累计**：完成数 = 各「执行段」（`production_plan_segments`，即每次开始执行→暂停/完成/取消 的时间区间）内该设备的工艺记录数之和；暂停期间设备生产其他计划的产出不计入本计划，恢复后从当前时间继续累计，因此「计划数 500 → 已做 100 → 暂停 → 恢复 → 再做 50」累计为 150
 - 未开始执行（起草 / 已下达）的计划完成数为 0；撤回或恢复起草会清空执行段
 - 指定产品型号时只统计该产品；未启用设备的记录不参与统计（与生产统计口径一致）
+- 计划的完成数按「设备 + 周期 ∩ 执行段 + 产品」聚合；合格 / 预警 / 不合格数与本系统其他页面同口径（按记录采集时间匹配生效标准逐条判定，不采用采集端 `data_status`）
 - 已下达 / 执行中 / 暂停的计划超过结束时间自动标记「已超期」/「逾期未执行」，各状态数量在汇总卡片中分别展示
 - 页面每 15 秒自动刷新计划状态与进度；支持设备 / 状态 / 关键字 / 日期范围筛选
 - 每个计划提供「查询」按钮，弹窗按分页列出该计划关联的工艺记录（与完成数同口径：设备 + 周期 ∩ 执行段 + 产品），并列展示全部工艺参数，便于核对完成数来源
@@ -114,7 +117,7 @@
 
 - 两套系统各自维护导航与 URL hash，刷新后都停留在当前模块；
 - 管路、安灯、统计、计划四个页面为双端共用组件，通过 `viewMode="display|admin"` 隐藏或显示管理操作，避免维护两份页面；
-- 两个入口共用同一份构建产物与全局样式，`server.js` 按路径分配入口：`/` → `index.html`，`/admin` → `admin.html`。
+- 三套入口共用同一份构建产物与全局样式：`/` → `index.html`（车间操作端）、`/admin` → `admin.html`（管理后台）、大屏看板 `board.html` 由独立只读端口 `BOARD_PORT`（默认 3457）提供，访问 `http://<服务器>:3457/`，无需登录。
 
 ## 登录与权限控制
 
@@ -177,11 +180,12 @@
 
 ```
 mesmonitor/
-├── index.html             # 前端显示系统入口（车间看板）
+├── index.html             # 前端显示系统入口（车间操作端）
 ├── admin.html             # 后端管理系统入口（管理后台）
-├── vite.config.js         # Vite 双入口配置 + 开发代理 /api → 3456
+├── board.html             # 车间大屏看板入口（免登录，独立端口）
+├── systems/board/         # 大屏看板前端（设备状态、小时产量、报警、KPI、任务）
+├── vite.config.js         # Vite 三入口配置 + 开发代理 /api → 3456、/api/board → 3457
 ├── server.js              # Node.js 服务端（API + 静态托管：/ → 看板、/admin → 后台）
-├── seed_process_data.js   # 工艺数据随机造数脚本（批量写入 process_data）
 ├── stats_job.js           # 生产统计定时任务脚本（单次 / 常驻循环）
 ├── package.json           # 项目依赖配置
 ├── init_all.sql           # 数据库初始化脚本（建表 + 默认数据）
@@ -212,7 +216,14 @@ mesmonitor/
 │       └── pages/         # DevicePage、DeviceEditDialog、ProductPage、ProductEditDialog、MoldPage、MoldEditDialog、AnalysisPage、AnalysisStandardDialog
 ├── dist/                  # Vite 构建产物（npm run build 生成，git 忽略）
 ├── mesmonitor.db          # SQLite 数据库文件（运行时生成）
-├── server.log             # 运行日志（自动生成，git 忽略）
+├── logs/                  # 运行日志（按 年/月/日 分目录，git 忽略）
+│   └── 2026/12/01/            # 每天的日志目录（跨天后自动新建）
+│       ├── server.log            # 系统日志：启动 / 迁移 / 定时任务 / 请求响应
+│       ├── display-operate.log   # 车间看板：页面访问、点击、接口操作
+│       ├── display-error.log     # 车间看板：接口 5xx、前端异常
+│       ├── admin-operate.log     # 后台管理：页面访问、点击、接口操作
+│       ├── admin-error.log       # 后台管理：接口 5xx、前端异常
+│       └── system-operate.log / system-error.log  # 定时任务等系统侧业务日志
 └── README.md              # 项目说明
 ```
 
@@ -275,7 +286,7 @@ mesmonitor/
 >
 > **产品 / 模具关联说明**：`mold_recipes.product_id` 引用 `products`、`mold_id` 引用 `molds`，配方表单与筛选项均改为下拉选择；`product_name` 仅作冗余快照，列表展示优先取产品档案名称。老库启动时按产品名称自动回填 `product_id`（写入 `[MIGRATE]` 日志），未匹配到档案的历史记录保持为空，列表回退显示原文本名称。
 >
-> **生产统计口径**：`production_stats` 按「`stat_date` + `shift_code` + `device_code`」唯一，一条工艺记录计为 1 件产出；质量数取 `process_data.data_status`（`normal` → 合格、`warning` → 预警、其余 → 不合格）。未配置班次时 `shift_code` 为空串、`shift_name` 为「全天」；配置班次后按 `shift_config` 的时间窗划分，跨天班次（如 20:00-08:00）归属开始日，班次空档内产生的记录归入「未分班」。
+> **生产统计口径**：`production_stats` 按「`stat_date` + `shift_code` + `device_code`」唯一，一条工艺记录计为 1 件产出；质量数（合格 / 预警 / 不合格）与「数据分析」「车间看板」「生产计划」统一按记录采集时间匹配当时生效的分析标准逐条判定（偏差 ≤ 容差为合格、≤ 2 倍容差为预警、超出为不合格），不再采用采集端写入的 `process_data.data_status`；未匹配到生效标准的记录只计入生产数，其余分类都不计（重算接口返回 `noStandardRecords`）。未配置班次时 `shift_code` 为空串、`shift_name` 为「全天」；配置班次后按 `shift_config` 的时间窗划分，跨天班次（如 20:00-08:00）归属开始日，班次空档内产生的记录归入「未分班」。
 
 > **历史遗留表清理**：旧版 `process_standards`（按产品型号存标准参数）已被分析标准版本表 `analysis_standard_versions` + `analysis_standards` 取代，代码中无任何读写。`init_all.sql` 不再创建该表；服务启动时如检测到老库残留该表，会自动 `DROP` 并写入 `[MIGRATE]` 日志，无需手工清理。
 
@@ -346,7 +357,7 @@ mesmonitor/
 | GET | `/api/analysis/standard-logs` | 标准变更日志 |
 | GET | `/api/stats/list?startDate=&endDate=&device=&shift=&page=&pageSize=` | 生产统计查询（含汇总与合格率） |
 | GET | `/api/stats/export?startDate=&endDate=&device=&shift=` | 生产统计导出 CSV（填日期则导出该区间，否则默认最近一个月） |
-| POST | `/api/stats/rebuild` | 重新统计（body：`startDate`/`endDate` 按区间重算，默认昨天+今天；`all: true` 时清空统计表并按 `process_data` 全部记录全量重建；仅统计已启用设备，返回 `skippedRecords`/`inactiveDevices`） |
+| POST | `/api/stats/rebuild` | 重新统计（body：`startDate`/`endDate` 按区间重算，默认昨天+今天；`all: true` 时清空统计表并按 `process_data` 全部记录全量重建；仅统计已启用设备，返回 `skippedRecords`/`noStandardRecords`/`inactiveDevices`） |
 | GET | `/api/stats/shifts` | 班次配置列表与当前统计模式（day / shift） |
 | POST | `/api/stats/shifts/create` | 新增班次（body：`shift_name`/`shift_code`/`start_time`/`end_time`；启用班次之间不允许时间重叠） |
 | POST | `/api/stats/shifts/update` | 修改班次（body：`id` + 可改字段，含 `is_active`；`sort_order` 必须为整数，班次时间不允许与其它启用班次重叠） |
@@ -373,9 +384,11 @@ mesmonitor/
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `PORT` | `3456` | 监听端口 |
+| `PORT` | `3456` | 主服务监听端口（API + 车间操作端 + 管理后台） |
+| `BOARD_PORT` | `3457` | 车间大屏看板独立端口（只读、免登录），与 `PORT` 相同时自动跳过 |
 | `DB_PATH` | `./mesmonitor.db` | 数据库文件路径 |
-| `LOG_FILE` | `./server.log` | 日志文件路径 |
+| `LOG_FILE` | 空（按天分目录） | 系统日志文件路径；显式配置时固定写该文件，留空则写入 `LOG_DIR/年/月/日/server.log` |
+| `LOG_DIR` | `./logs` | 日志根目录，按 `年/月/日` 自动分目录（车间 / 后台 × 操作 / 异常 + 系统日志） |
 | `ADMIN_TOKEN` | 空（不启用） | 机器令牌：**仅服务端脚本**携带 `X-Admin-Token` 时等同超级管理员；浏览器端已不支持 |
 | `SESSION_TTL_HOURS` | `12` | 登录会话有效期（小时），活跃访问自动续期 |
 | `DEFAULT_ADMIN_USER` | `admin` | 首次启动创建的超级管理员用户名（仅在 users 表为空时生效） |
@@ -384,10 +397,11 @@ mesmonitor/
 | `TRUST_PROXY` | `0` | 置 `1` 时才解析 `X-Forwarded-For`（仅在可信反向代理之后开启，否则可被伪造绕过登录锁定） |
 | `LOGIN_MAX_FAILS` | `5` | 同一 IP + 用户名连续登录失败多少次后锁定 |
 | `LOGIN_LOCK_SECONDS` | `60` | 登录失败锁定时长（秒） |
+| `LOGIN_FAIL_WINDOW_SECONDS` | `900` | 登录失败计数时间窗口（秒），超过该窗口未再失败则计数清零，避免久远失败累积误锁 |
 | `LOGIN_MAX_CONCURRENT` | `8` | 同时进行的登录校验上限，超出返回 429（scrypt 校验异步执行，避免占满 CPU） |
 | `CORS_ORIGIN` | 空（不开放跨域） | 逗号分隔的来源白名单，仅对匹配来源下发 CORS 头 |
 | `MAX_BODY_BYTES` | `1048576` | 请求体大小上限，超出返回 413（低于 1024 时取默认值） |
-| `LOG_MAX_BYTES` | `5242880` | 日志文件上限，超出后轮转为 `server.log.1` |
+| `LOG_MAX_BYTES` | `5242880` | 单个日志文件上限，超出后各自轮转为 `.1` |
 | `HISTORY_RETENTION_DAYS` | `0`（不清理） | 大于 0 时每天清理早于该天数的流转日志、安灯记录、状态历史与统计派生表（工艺数据 / 计划主表 / 审计日志不受影响） |
 | `ANALYSIS_MAX_SCAN` | `20000` | 分析列表单次判定的最大扫描行数，调大可覆盖更多历史但会延长单次请求耗时 |
 | `DEVICE_CODE_SYNC_MAX_ROWS` | `20000` | 修改设备编号时允许同步的最大工艺数据条数，超出则拒绝并要求迁移 |
@@ -468,7 +482,7 @@ npm run build
 | 文件 / 文件夹 | 是否必需 | 说明 |
 |---|---|---|
 | `server.js` | 必需 | Node.js 服务：API 接口 + 托管 `dist/` 静态页面 |
-| `dist/` | 必需 | `npm run build` 生成的前端产物（`index.html`、`admin.html`、`assets/`） |
+| `dist/` | 必需 | `npm run build` 生成的前端产物（`index.html`、`admin.html`、`board.html`、`assets/`） |
 | `package.json`、`package-lock.json` | 必需 | 依赖清单，用于目标机安装运行依赖 |
 | `init_all.sql` | 新库必需 | 目标机首次部署时初始化数据库 |
 | `mesmonitor.db` | 可选 | 需要沿用现有数据时拷贝；全新环境可跳过 |
@@ -519,8 +533,10 @@ node server.js
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `PORT` | `3456` | 服务监听端口 |
+| `BOARD_PORT` | `3457` | 大屏看板独立端口（只读、免登录） |
 | `DB_PATH` | `./mesmonitor.db` | 数据库文件路径 |
-| `LOG_FILE` | `./server.log` | 运行日志路径 |
+| `LOG_FILE` | 空（按天分目录） | 系统日志路径；留空则写入 `LOG_DIR/年/月/日/server.log` |
+| `LOG_DIR` | `./logs` | 日志根目录，按 `年/月/日` 自动分目录 |
 | `ADMIN_TOKEN` | 空 | 自动化脚本令牌（等同超级管理员） |
 | `SESSION_TTL_HOURS` | `12` | 登录会话有效期（小时） |
 | `DEFAULT_ADMIN_USER` | `admin` | 默认超级管理员用户名 |
@@ -553,10 +569,11 @@ node server.js
 📊 数据库: <项目路径>\mesmonitor.db
 ```
 
-浏览器访问两个入口：
+浏览器访问三个入口：
 
-- 车间看板（前端显示系统）：`http://localhost:3456/`
+- 车间操作端（前端显示系统）：`http://localhost:3456/`
 - 管理后台（后端管理系统）：`http://localhost:3456/admin`
+- 车间大屏看板（免登录、只读）：`http://localhost:3457/`
 
 > **生产服务器部署**：服务常驻（systemd / Windows 服务）与统计定时任务（cron / 计划任务）的脚本和完整步骤见 [`deploy/README.md`](deploy/README.md)。
 
@@ -618,18 +635,51 @@ npm run dev           # 终端 2：启动前端开发服务器（http://localhos
 
 ## 运行日志
 
-服务运行时会自动记录所有 API 请求与响应日志，写入当前目录 `server.log`：
+日志按「系统 / 车间 / 后台」和「操作 / 异常」分开，并按 **年 / 月 / 日** 分目录存放，便于按端、按天排查。
+
+目录结构（`LOG_DIR` 默认 `./logs`，每日首次写入时自动创建）：
 
 ```
-[2026-08-27 10:30:12] [REQUEST]  GET /api/devices/overview
-[2026-08-27 10:30:12] [RESPONSE] GET /api/devices/overview => 200 | keys: stats,devices
-[2026-08-27 10:31:05] [REQUEST]  POST /api/pipeline/update | body: {"pressure":85}
-[2026-08-27 10:31:05] [RESPONSE] POST /api/pipeline/update => 200 | 操作成功
+logs/2026/12/01/
+├── server.log            # 系统日志：启动、迁移、定时任务、请求响应索引
+├── display-operate.log   # 车间看板：页面打开、点击、接口调用
+├── display-error.log     # 车间看板：接口 5xx、未捕获异常、前端脚本异常
+├── admin-operate.log     # 后台管理：页面打开、点击、接口调用
+├── admin-error.log       # 后台管理：接口 5xx、未捕获异常、前端脚本异常
+└── system-operate.log / system-error.log   # 定时任务等系统侧业务日志
 ```
 
-- 记录内容：请求时间、方法、路径、查询参数、POST 请求体、响应状态码与结果摘要
-- 日志同时输出到控制台，方便实时查看
-- `server.log` 已被 `.gitignore` 排除，不会提交到仓库
+### 系统日志 `server.log`
+
+启动、迁移、定时任务等与具体界面无关的事件，以及请求 / 响应索引；写入当日目录 `logs/年/月/日/server.log`。
+若显式配置 `LOG_FILE`，则固定写入该文件（不再按天分目录），便于对接外部日志采集。
+
+### 业务日志
+
+| 文件（均在当日目录下） | 内容 |
+|---|---|
+| `display-operate.log` | 车间看板：页面打开、点击、接口调用（操作人、IP、页面、耗时、结果） |
+| `display-error.log` | 车间看板：接口 5xx、服务端未捕获异常、前端脚本异常 |
+| `admin-operate.log` | 后台管理：页面打开、点击、接口调用 |
+| `admin-error.log` | 后台管理：接口 5xx、服务端未捕获异常、前端脚本异常 |
+
+日志示例：
+
+```
+[2026-11-30 10:30:12] [INFO] [user=admin] [ip=127.0.0.1] [page=/#device] [action=POST /api/devices/create] [12ms] POST /api/devices/create => 200 | 操作成功
+[2026-11-30 10:30:15] [CLIENT] [user=admin] [ip=127.0.0.1] [page=/#device] [action=click] [target=button#save 保存] click button#save 保存
+```
+
+留痕范围与规则：
+
+- 来源识别：前端每个请求带 `X-Client-App: display|admin` 与 `X-Client-Page`，服务端据此选择文件；未带时按路径判断（`/`、`/index.html` 归车间，其余归后台）。
+- 页面打开：只记录 `/` 与 `*.html` 入口，静态资源（js/css/图片）不记录。
+- 界面点击：前端捕获 `button`、`a`、`[role=button]`、`.btn`、`.tab` 等元素并批量上报；**不采集输入框内容**。
+- 异常：接口 5xx、服务端未捕获异常、Vue 组件异常、`window.onerror`、`unhandledrejection` 写入对应端的 `*-error.log`；4xx 业务拒绝按 `[WARN]` 写入操作日志。
+- 分目录：所有日志按 `LOG_DIR/年/月/日/` 落盘，跨天自动切换目录（服务不需要重启）；当天没有写入则不会生成空目录。
+- 轮转：每个文件超过 `LOG_MAX_BYTES`（默认 5MB）后各自轮转为 `.1`；按天分目录后单日文件通常远小于该阈值。
+- 前端埋点接口 `/api/log/client` 只写日志，限制单批 20 条、每 IP 每分钟 1200 条，并要求同源，避免被用作日志注入入口。
+- `logs/` 已被 `.gitignore` 排除，不会提交到仓库；按天分目录后旧日志目录可直接按日期归档或清理（如 `logs/2026/11/`）。
 
 ## 验证数据库
 
@@ -638,19 +688,6 @@ node -e "const Database=require('better-sqlite3');const db=new Database('mesmoni
 ```
 
 > 输出共 23 张表的记录数，便于确认各模块数据是否初始化成功。
-
-## 生成模拟数据
-
-`process_data` 是工艺 / 分析共用的唯一数据源，可用造数脚本批量写入随机数据（避免手工插入）：
-
-```bash
-node seed_process_data.js            # 默认 10000 条，采集时间覆盖近 180 天
-node seed_process_data.js 500 90     # 500 条，覆盖近 90 天
-```
-
-- 参数值围绕各产品（P3500T / P5000T / P2600T）的工艺基准值波动，`data_status` 按容差规则自动判定（正常 / 预警 / 不合格，比例约 82% / 12% / 6%）
-- 工件编号 `workpiece_no` 由「日期 + 6 位全局序列」生成并带唯一索引，脚本可重复执行，不会产生重复编号
-- 采集时间在指定天数区间内均匀分布，写入后在工艺数据查询与分析模块立即可见
 
 ## 生产统计定时任务
 
